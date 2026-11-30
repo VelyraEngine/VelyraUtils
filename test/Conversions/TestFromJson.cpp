@@ -91,3 +91,28 @@ TEST_F(TestFromJson, NlohmannJsonType) {
     const auto result = fromJson<nlohmann::json>(j);
     EXPECT_EQ(result, j);
 }
+TEST_F(TestFromJson, Optional) {
+    EXPECT_EQ(fromJson<std::optional<int>>(nlohmann::json(nullptr)), std::nullopt);
+    EXPECT_EQ(fromJson<std::optional<int>>(nlohmann::json(5)), std::optional<int>(5));
+    EXPECT_EQ(fromJson<std::optional<ConversionData>>(ConversionData().toJson()), std::optional<ConversionData>(ConversionData()));
+}
+
+TEST_F(TestFromJson, TaggedVariant) {
+    const nlohmann::json circleJson = {{"type", "circle"}, {"radius", 2.0}};
+    EXPECT_EQ(fromJson<TaggedShape>(circleJson), TaggedShape(CircleShape{.radius = 2.0}));
+
+    const nlohmann::json squareJson = {{"type", "square"}, {"side", 3.0}};
+    EXPECT_EQ(fromJson<TaggedShape>(squareJson), TaggedShape(SquareShape{.side = 3.0}));
+
+    // Round trip
+    const TaggedShape square = SquareShape{.side = 4.0};
+    EXPECT_EQ(fromJson<TaggedShape>(toJson(square)), square);
+}
+
+TEST_F(TestFromJson, TaggedVariantErrors) {
+    const nlohmann::json unknownType = {{"type", "triangle"}};
+    EXPECT_THROW(fromJson<TaggedShape>(unknownType), std::runtime_error);
+
+    const nlohmann::json missingType = {{"radius", 2.0}};
+    EXPECT_THROW(fromJson<TaggedShape>(missingType), nlohmann::json::exception);
+}

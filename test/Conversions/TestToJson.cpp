@@ -76,3 +76,31 @@ TEST_F(TestToJson, NlohmannJsonType) {
     const auto result = toJson<nlohmann::json>(j);
     EXPECT_EQ(result, j);
 }
+TEST_F(TestToJson, Optional) {
+    const std::optional<int> empty;
+    EXPECT_TRUE(toJson(empty).is_null());
+
+    const std::optional<int> filled = 5;
+    EXPECT_EQ(toJson(filled).get<int>(), 5);
+
+    const std::optional<ConversionData> data = ConversionData();
+    EXPECT_EQ(toJson(data), ConversionData().toJson());
+}
+
+TEST_F(TestToJson, TaggedVariant) {
+    const TaggedShape circle = CircleShape{.radius = 2.0};
+    const nlohmann::json expectedCircle = {{"type", "circle"}, {"radius", 2.0}};
+    EXPECT_EQ(toJson(circle), expectedCircle);
+
+    const TaggedShape square = SquareShape{.side = 3.0};
+    const nlohmann::json expectedSquare = {{"type", "square"}, {"side", 3.0}};
+    EXPECT_EQ(toJson(square), expectedSquare);
+}
+
+TEST_F(TestToJson, ConceptsForNewTypes) {
+    static_assert(OptionalLike<std::optional<int>>);
+    static_assert(!OptionalLike<int>);
+    static_assert(TaggedVariant<TaggedShape>);
+    static_assert(!TaggedVariant<std::variant<int, double>>);
+    static_assert(!TaggedVariant<CircleShape>);
+}

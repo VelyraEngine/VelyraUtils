@@ -116,3 +116,31 @@ TEST_F(TestJsonSerializer, RelaxedDeserializationWithEmptyJson) {
     EXPECT_EQ("default", deserialized.c);
 }
 
+
+struct OptionalSerializer {
+    std::optional<int> present = 5;
+    std::optional<int> absent;
+    TaggedShape shape = SquareShape{.side = 2.0};
+
+    VL_GENERATE_JSON_SERIALIZER(OptionalSerializer, present, absent, shape)
+};
+
+TEST_F(TestJsonSerializer, OptionalsAndTaggedVariants) {
+    const OptionalSerializer original;
+    const nlohmann::json j = original.toJson();
+
+    // Empty optionals are left out instead of being written as null
+    EXPECT_TRUE(j.contains("present"));
+    EXPECT_FALSE(j.contains("absent"));
+    EXPECT_EQ(j.at("shape").at("type"), "square");
+
+    OptionalSerializer deserialized;
+    deserialized.present = std::nullopt;
+    deserialized.absent = 7;
+    deserialized.shape = CircleShape{};
+    deserialized.fromJson(j); // Strict serializer: a missing optional is empty, not an error
+
+    EXPECT_EQ(deserialized.present, std::optional<int>(5));
+    EXPECT_EQ(deserialized.absent, std::nullopt);
+    EXPECT_EQ(deserialized.shape, original.shape);
+}

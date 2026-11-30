@@ -7,11 +7,24 @@ namespace Velyra::Utils::Detail {
 
     template<typename T>
     void jsonAssign(nlohmann::json& j, const std::string& key, const T& value) {
+        if constexpr (OptionalLike<T>) {
+            // Empty optionals are left out of the object instead of being written as null
+            if (!value.has_value()) {
+                return;
+            }
+        }
         j[key] = toJson<T>(value);
     }
 
     template<typename T>
     void jsonRead(const nlohmann::json& j, const std::string& key, T& value) {
+        if constexpr (OptionalLike<T>) {
+            // A missing optional is empty, also in the strict serializer
+            if (!j.contains(key)) {
+                value = std::nullopt;
+                return;
+            }
+        }
         value = fromJson<T>(j.at(key));
     }
 

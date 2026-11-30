@@ -2,6 +2,9 @@
 
 #include <VelyraUtils/VelyraEnum.hpp>
 #include <nlohmann/json.hpp>
+#include <optional>
+#include <string_view>
+#include <variant>
 
 VL_ENUM(COLOR, int,
     COLOR_UNKNOWN = 0,
@@ -38,3 +41,36 @@ struct ConversionData {
         return b == other.b && c == other.c;
     }
 };
+struct CircleShape {
+    static constexpr std::string_view type = "circle";
+
+    double radius = 1.0;
+
+    nlohmann::json toJson() const {
+        return {{"radius", radius}};
+    }
+
+    void fromJson(const nlohmann::json& j) {
+        radius = j.at("radius").get<double>();
+    }
+
+    bool operator==(const CircleShape&) const = default;
+};
+
+struct SquareShape {
+    static constexpr std::string_view type = "square";
+
+    double side = 1.0;
+
+    nlohmann::json toJson() const {
+        return {{"side", side}};
+    }
+
+    void fromJson(const nlohmann::json& j) {
+        side = j.at("side").get<double>();
+    }
+
+    bool operator==(const SquareShape&) const = default;
+};
+
+using TaggedShape = std::variant<CircleShape, SquareShape>;
