@@ -17,6 +17,7 @@ set(VELYRA_UTILS_HEADERS
     include/VelyraUtils/Math.hpp
     include/VelyraUtils/CpuFeatures.hpp
     include/VelyraUtils/Random.hpp
+    include/VelyraUtils/Hash.hpp
 
     include/VelyraUtils/DevUtils/MacroExpansion.hpp
     include/VelyraUtils/DevUtils/PrivateMemberGetter.hpp
@@ -78,6 +79,9 @@ set(VELYRA_UTILS_TEST_SRC
     test/TestConcepts.cpp
     test/TestTypeTraits.cpp
     test/TestMath.cpp
+    test/TestHash.cpp
+
+    test/Clock/TestClock.cpp
 
     test/Types/TestSymbolicTypes.cpp
     test/Types/TestKeyVector.cpp
@@ -94,6 +98,7 @@ set(VELYRA_UTILS_TEST_SRC
     test/Conversions/TestFromJson.cpp
     test/Conversions/TestFromString.cpp
     test/Conversions/TestToString.cpp
+    test/Conversions/TestJsonSerializable.cpp
 
     test/Logging/TestLogging.cpp
 )

@@ -30,8 +30,8 @@ namespace Velyra::Utils {
             { t.fromJson(j) } -> std::same_as<void>;
         };
 
-    template<typename T>
-    concept JsonSerializable = HasToJson<T> && HasFromJson<T>;
+    // Note: JsonSerializable (any type accepted by Utils::toJson / Utils::fromJson) lives in Conversions/Json.hpp,
+    // as it needs the full nlohmann/json header and the enum/clock conversions.
 
     template<typename T>
     concept MapLike =

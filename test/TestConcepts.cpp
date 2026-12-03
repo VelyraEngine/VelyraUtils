@@ -33,8 +33,4 @@ TEST_F(TestConcepts, HasToFromJson) {
     EXPECT_FALSE(HasFromJson<int>);
     EXPECT_FALSE(HasFromJson<double>);
     EXPECT_TRUE(HasFromJson<TypeTraitsData>);
-
-    EXPECT_FALSE(JsonSerializable<int>);
-    EXPECT_FALSE(JsonSerializable<double>);
-    EXPECT_TRUE(JsonSerializable<TypeTraitsData>);
 }
