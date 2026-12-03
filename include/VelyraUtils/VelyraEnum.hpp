@@ -1,39 +1,21 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <string>
-#include <stdexcept>
-#include <unordered_map>
-#include <exception>
-#include <vector>
+#include <string_view>
 #include <type_traits>
 #include <VelyraUtils/DevUtils/Fmt.hpp>
 
-#define VA_COUNT_IMPL( \
-_1,_2,_3,_4,_5,_6,_7,_8,_9,_10, \
-_11,_12,_13,_14,_15,_16,_17,_18,_19,_20, \
-_21,_22,_23,_24,_25,_26,_27,_28,_29,_30, \
-_31,_32,_33,_34,_35,_36,_37,_38,_39,_40, \
-_41,_42,_43,_44,_45,_46,_47,_48,_49,_50, \
-_51,_52,_53,_54,_55,_56,_57,_58,_59,_60, \
-_61,_62,_63,_64,_65,_66,_67,_68,_69,_70, \
-_71,_72,_73,_74,_75,_76,_77,_78,_79,_80, \
-_81,_82,_83,_84,_85,_86,_87,_88,_89,_90, \
-_91,_92,_93,_94,_95,_96,_97,_98,_99,_100, \
-_101,_102,_103,_104,_105,_106,_107,_108,_109,_110, \
-_111,_112,_113,_114,_115,_116,_117,_118,_119,_120, \
-_121,_122,_123,_124,_125,_126,_127,_128, N, ...) N
+// Kept so code that relied on these coming in through this header keeps compiling
+#include <exception>
+#include <stdexcept>
+#include <unordered_map>
+#include <vector>
 
-#define VA_COUNT(...) VA_COUNT_IMPL(__VA_ARGS__, \
-128,127,126,125,124,123,122,121,120,119,118,117,116,115,114,113, \
-112,111,110,109,108,107,106,105,104,103,102,101,100,99,98,97, \
-96,95,94,93,92,91,90,89,88,87,86,85,84,83,82,81, \
-80,79,78,77,76,75,74,73,72,71,70,69,68,67,66,65, \
-64,63,62,61,60,59,58,57,56,55,54,53,52,51,50,49, \
-48,47,46,45,44,43,42,41,40,39,38,37,36,35,34,33, \
-32,31,30,29,28,27,26,25,24,23,22,21,20,19,18,17, \
-16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0)
-
-
+// Preprocessor machinery: applies a macro to every entry of a VL_ENUM (up to 128 entries)
 #define VL_ENUM_PP_MAP(macro, data, ...)                         \
     VL_ENUM_ID(VL_ENUM_APPLY(VL_ENUM_PP_MVL_VAR_COUNT, \
                                        VL_ENUM_PP_COUNT(__VA_ARGS__))(macro, data, __VA_ARGS__))
@@ -186,14 +168,16 @@ template<typename T>
 concept IsVlEnum = is_vl_enum<T>::value;
 
 template<typename T>
-T _fromString(const std::string& value){
+T _fromString(const std::string&) {
     static_assert(is_vl_enum<T>::value, "Type is not an VL_ENUM");
     throw std::runtime_error("fromString not implemented for this type");
 }
 
 namespace Velyra::Detail {
-    /** Get intrinsic value of an (Enum::value) by taking advantage of
-     * C-conversion's parentheses priority
+
+    /**
+     * @brief Gets the value of an enumerator expression (Enum::value or Enum::value = 3) by taking advantage of
+     *        C-conversion's parentheses priority: the "= 3" is swallowed by operator=.
      */
     template<typename EnumType>
     struct _eat_assign {
@@ -211,108 +195,178 @@ namespace Velyra::Detail {
         EnumType _value;
     };
 
-    inline std::string getEnumValue(const std::string& full_expansion) {
-        std::string_view view = full_expansion;
+    /**
+     * @brief "COLOR_RED = 1" -> "COLOR_RED". The input is a stringified enumerator.
+     */
+    constexpr std::string_view vlEnumEntryName(std::string_view expression) {
+        constexpr std::string_view whitespace = " \t\n\r\f\v";
+        if (const auto assign = expression.find('='); assign != std::string_view::npos) {
+            expression = expression.substr(0, assign);
+        }
+        const auto first = expression.find_first_not_of(whitespace);
+        if (first == std::string_view::npos) {
+            return {};
+        }
+        const auto last = expression.find_last_not_of(whitespace);
+        return expression.substr(first, last - first + 1);
+    }
 
-        // Find the position of '='
-        auto pos = view.find('=');
-        if (pos != std::string_view::npos) {
-            // Trim whitespace before '='
-            view = view.substr(0, pos);
+    /**
+     * @brief All enumerator names of one VL_ENUM, built at compile time in one char buffer. Every name is followed
+     *        by a '\0', so the views it hands out can also be passed to C APIs (ImGui, ...) with .data().
+     * @tparam StorageSize Upper bound for the buffer: the summed sizes of the stringified enumerators
+     * @tparam Count Number of names
+     */
+    template<std::size_t StorageSize, std::size_t Count>
+    struct VlEnumNameTable {
+        std::array<char, StorageSize> chars{};
+        std::array<std::size_t, Count> offsets{};
+        std::array<std::size_t, Count> lengths{};
 
-            // Trim trailing whitespace
-            size_t end = view.find_last_not_of(" \t");
-            if (end != std::string_view::npos) {
-                view = view.substr(0, end + 1);
+        constexpr explicit VlEnumNameTable(const std::array<std::string_view, Count>& expressions) {
+            std::size_t position = 0;
+            for (std::size_t i = 0; i < Count; ++i) {
+                const std::string_view name = vlEnumEntryName(expressions[i]);
+                offsets[i] = position;
+                lengths[i] = name.size();
+                for (const char c: name) {
+                    chars[position++] = c;
+                }
+                chars[position++] = '\0';
             }
         }
 
-        return std::string(view);
-    }
+        constexpr std::string_view operator[](const std::size_t index) const {
+            return {chars.data() + offsets[index], lengths[index]};
+        }
+    };
+
+    /**
+     * @brief Compile-time tables of a VL_ENUM, specialised by the VL_ENUM macro. The last entry of values/names is
+     *        the generated <Name>_MAX_VALUE.
+     */
+    template<typename EnumType>
+    struct VlEnumTraits;
 
 }
 
-#define VL_ENUM_VALUE_COUNT_NAME _ValueCount
+namespace Velyra::Utils {
+
+    /**
+     * @brief All values declared in a VL_ENUM, in declaration order, without <Name>_MAX_VALUE.
+     */
+    template<IsVlEnum E>
+    constexpr std::span<const E> enumValues() {
+        constexpr const auto& values = ::Velyra::Detail::VlEnumTraits<E>::values;
+        return std::span<const E>(values.data(), values.size() - 1);
+    }
+
+    /**
+     * @brief Number of values declared in a VL_ENUM, without <Name>_MAX_VALUE.
+     */
+    template<IsVlEnum E>
+    constexpr std::size_t enumCount() {
+        return ::Velyra::Detail::VlEnumTraits<E>::values.size() - 1;
+    }
+
+    /**
+     * @brief Name of a value ("COLOR_RED"), or of <Name>_MAX_VALUE. An empty view for a value that is not declared.
+     *        If several names share a value, the first one is returned. The view is null-terminated.
+     */
+    template<IsVlEnum E>
+    constexpr std::string_view enumToString(const E value) {
+        using Traits = ::Velyra::Detail::VlEnumTraits<E>;
+        for (std::size_t i = 0; i < Traits::values.size(); ++i) {
+            if (Traits::values[i] == value) {
+                return Traits::names[i];
+            }
+        }
+        return {};
+    }
+
+    /**
+     * @brief Value of a declared name. Returns nullopt for an unknown name and for "<Name>_MAX_VALUE".
+     */
+    template<IsVlEnum E>
+    constexpr std::optional<E> enumFromString(const std::string_view name) {
+        using Traits = ::Velyra::Detail::VlEnumTraits<E>;
+        for (std::size_t i = 0; i + 1 < Traits::values.size(); ++i) {
+            if (Traits::names[i] == name) {
+                return Traits::values[i];
+            }
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * @brief True if raw is the value of a declared enumerator (not <Name>_MAX_VALUE). Use it to validate values
+     *        from a file or the network before casting them to the enum.
+     */
+    template<IsVlEnum E>
+    constexpr bool enumIsValid(const std::underlying_type_t<E> raw) {
+        for (const E value: enumValues<E>()) {
+            if (static_cast<std::underlying_type_t<E>>(value) == raw) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+}
 
 #define VL_ENUM_ADD_ENTRY(EnumType, idx, expression) expression,
 #define VL_ENUM_ADD_VALUE(EnumType, idx, expression) \
     (EnumType)((Velyra::Detail::_eat_assign<EnumType>)EnumType::expression),
 #define VL_ENUM_VALUE_STRING(EnumType, idx, expression) \
-    #expression,
+    std::string_view(#expression),
+#define VL_ENUM_VALUE_STRING_SIZE(EnumType, idx, expression) \
+    sizeof(#expression) +
 
 #define VL_ENUM_BUILD_STRING(expression) #expression
 
-#define VL_ENUM_VALUE_ARRAY_NAME _Values
-#define VL_ENUM_RAW_NAMES_ARRAY_NAME _RawNames
-#define VL_ENUM_MVL_VALUE_TO_STR _ValueToStr
-#define VL_ENUM_MVL_STR_TO_VALUE _StrToValue
-
 /**
- * @brief Macro to generate an enum with fromString and toString function. This code is heavily inspired by
- *        BETTER_ENUM.
- *        This will expand in a typedef enum, a to_string function and a from_string function.
- *        The choice to make it a typedef enum instead of enum class is to allow bitwise operations.
+ * @brief Macro to generate an enum with toString and fromString support, heavily inspired by BETTER_ENUM.
+ *        It expands to a typedef enum (instead of an enum class, to allow bitwise operations), a <Name>_MAX_VALUE
+ *        sentinel, and compile-time tables with the values and names (Velyra::Detail::VlEnumTraits<Name>).
+ *        Nothing is built at runtime: every lookup is constexpr and thread-safe.
+ *
+ *        Must be used at global scope. Use it through Velyra::Utils: enumToString, enumFromString, enumValues,
+ *        enumCount, enumIsValid, or toString / fromString / toJson / fromJson; fmt formats the name.
  * @param Name
- * @param Type
+ * @param Type Underlying type
  */
 #define VL_ENUM(Name, Type, ...) \
     typedef enum Name: Type { \
         VL_ENUM_ID(VL_ENUM_PP_MAP(VL_ENUM_ADD_ENTRY, Name, __VA_ARGS__)) \
         Name##_MAX_VALUE \
     } Name; \
-    template<>\
+    template<> \
     struct is_vl_enum<Name>: std::true_type {}; \
-    namespace Name##_detail{ \
-        constexpr std::size_t VL_ENUM_VALUE_COUNT_NAME = VA_COUNT(__VA_ARGS__); \
-        constexpr Name VL_ENUM_VALUE_ARRAY_NAME[] = { \
+    template<> \
+    struct Velyra::Detail::VlEnumTraits<Name> { \
+        static constexpr std::array values{ \
             VL_ENUM_ID(VL_ENUM_PP_MAP(VL_ENUM_ADD_VALUE, Name, __VA_ARGS__)) \
-        };\
-        static std::vector<std::string> VL_ENUM_RAW_NAMES_ARRAY_NAME = { \
-            VL_ENUM_ID(VL_ENUM_PP_MAP(VL_ENUM_VALUE_STRING, Name, __VA_ARGS__)) \
+            Name##_MAX_VALUE \
         }; \
-        static bool Name##_StructuresGenerated = false; \
-        static std::unordered_map<Name, std::string> VL_ENUM_MVL_VALUE_TO_STR; \
-        static std::unordered_map<std::string, Name> VL_ENUM_MVL_STR_TO_VALUE; \
-        static void generateStructures(){ \
-            for (std::size_t idx = 0; idx < VL_ENUM_VALUE_COUNT_NAME; idx++){ \
-                Name value = VL_ENUM_VALUE_ARRAY_NAME[idx]; \
-                std::string value_str = Velyra::Detail::getEnumValue(VL_ENUM_RAW_NAMES_ARRAY_NAME[idx]); \
-                VL_ENUM_MVL_VALUE_TO_STR.insert({value, value_str}); \
-                VL_ENUM_MVL_STR_TO_VALUE.insert({value_str, value}); \
-            } \
-            VL_ENUM_MVL_VALUE_TO_STR.insert({Name##_MAX_VALUE, VL_ENUM_BUILD_STRING(Name##_MAX_VALUE)}); \
-            VL_ENUM_MVL_STR_TO_VALUE.insert({VL_ENUM_BUILD_STRING(Name##_MAX_VALUE), Name##_MAX_VALUE}); \
-            Name##_StructuresGenerated = true; \
-        } \
-    } \
+        static constexpr Velyra::Detail::VlEnumNameTable< \
+            VL_ENUM_ID(VL_ENUM_PP_MAP(VL_ENUM_VALUE_STRING_SIZE, Name, __VA_ARGS__)) sizeof(VL_ENUM_BUILD_STRING(Name##_MAX_VALUE)), \
+            values.size()> names{std::array{ \
+            VL_ENUM_ID(VL_ENUM_PP_MAP(VL_ENUM_VALUE_STRING, Name, __VA_ARGS__)) \
+            std::string_view(VL_ENUM_BUILD_STRING(Name##_MAX_VALUE)) \
+        }}; \
+    }; \
     inline std::string _toString(Name value){ \
-        if (!Name##_detail::Name##_StructuresGenerated){ \
-            Name##_detail::generateStructures(); \
-        } \
-        auto it = Name##_detail::VL_ENUM_MVL_VALUE_TO_STR.find(value); \
-        if (it == Name##_detail::VL_ENUM_MVL_VALUE_TO_STR.end()){ \
-            return {}; \
-        } \
-        return it->second; \
+        return std::string(Velyra::Utils::enumToString(value)); \
     } \
     template<> \
     inline Name _fromString<Name>(const std::string& value){ \
-        if (!Name##_detail::Name##_StructuresGenerated){ \
-            Name##_detail::generateStructures(); \
-        } \
-        auto it = Name##_detail::VL_ENUM_MVL_STR_TO_VALUE.find(value); \
-        if (it == Name##_detail::VL_ENUM_MVL_STR_TO_VALUE.end()){ \
-            return Name##_MAX_VALUE; \
-        } \
-        return it->second; \
+        return Velyra::Utils::enumFromString<Name>(value).value_or(Name##_MAX_VALUE); \
     } \
     template<> \
-    struct fmt::formatter<Name> { \
-        constexpr auto parse(fmt::format_parse_context& ctx) -> decltype(ctx.begin()) { \
-            return ctx.begin();  \
-        } \
+    struct fmt::formatter<Name>: fmt::formatter<fmt::string_view> { \
         template <typename FormatContext> \
         auto format(const Name& p, FormatContext& ctx) const -> decltype(ctx.out()) { \
-            return fmt::format_to(ctx.out(), "{}", _toString(p)); \
+            const std::string_view name = Velyra::Utils::enumToString(p); \
+            return fmt::formatter<fmt::string_view>::format(fmt::string_view(name.data(), name.size()), ctx); \
         } \
     }
