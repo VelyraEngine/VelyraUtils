@@ -1,6 +1,7 @@
 # VelyraUtils
 ## Build Status:
 - ** Ubuntu (GCC)**: ![Ubuntu Build](https://github.com/VelyraEngine/VelyraUtils/actions/workflows/ubuntu.yml/badge.svg?branch=main)
+- ** Ubuntu ARM64 (GCC)**: ![Ubuntu ARM Build](https://github.com/VelyraEngine/VelyraUtils/actions/workflows/ubuntu-arm.yml/badge.svg?branch=main)
 - ** Windows (MSVC)**: ![Windows Build](https://github.com/VelyraEngine/VelyraUtils/actions/workflows/windows.yml/badge.svg?branch=main)
 
 C++ utils for Velyra projects.
